@@ -55,12 +55,12 @@ const handleApp = async (app) => {
     app.use(express.json());
 
     const booksSchema = Joi.object({
-        title: Joi.string().min(MIN_TITLE_LEN).max(MAX_TITLE_LEN).required(),
-        author: Joi.string().min(MIN_AUTHOR_LEN).max(MAX_AUTHOR_LEN).required(),
+        title: Joi.string().pattern(/^[A-Za-z\s\-\.]+$/).min(MIN_TITLE_LEN).max(MAX_TITLE_LEN).required(),
+        author: Joi.string().pattern(/^[A-Za-z\s\-\.]+$/).min(MIN_AUTHOR_LEN).max(MAX_AUTHOR_LEN).required(),
         isbn: Joi.string().alphanum().length(EXACT_ISBN_LEN).required(),
         publicationDate: Joi.date().required(),
         isAvailable: Joi.boolean().required(),
-        tags: Joi.array().items(Joi.string().min(MIN_TAG_LEN).max(MAX_TAG_LEN).required()),
+        tags: Joi.array().items(Joi.string().pattern(/^[A-Za-z\s\-]+$/).min(MIN_TAG_LEN).max(MAX_TAG_LEN).required()).required(),
     });
 
     app.all(ValidUrlAddresses.Books, async (req, res, next) => {
