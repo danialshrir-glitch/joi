@@ -1,5 +1,6 @@
 import Joi from "joi";
 import express from "express";
+import compression from "compression";
 import dotenv from "dotenv";
 import env from "env-var";
 
@@ -31,7 +32,47 @@ const getConfig = () => {
     return environmentVariables.parsed;
 };
 
+const validationMiddleware = async (req, res, schema, next) => {
+    const reqBody = await req.body;
+
+    if (reqBody === undefined) return res.status(HttpResCodes.BadRequest).send("400! No object was sent.");
+
+    const book = reqBody.book;
+
+    if (book === undefined) return res.status(HttpResCodes.BadRequest).send("400! No book was sent.");
+
+    try {
+        await schema.validateAsync(book);
+    } catch (err) {
+        return res.status(HttpResCodes.BadRequest).send("400! Some details on book are missing or invalid.");
+    }
+
+    next();
+};
+
 const handleApp = async (app) => {
+    app.use(compression());
+    app.use(express.json());
+
+    const booksSchema = Joi.object({
+        title: Joi.string().min(MIN_TITLE_LEN).max(MAX_TITLE_LEN).required(),
+        author: Joi.string().min(MIN_AUTHOR_LEN).max(MAX_AUTHOR_LEN).required(),
+        isbn: Joi.string().alphanum().length(EXACT_ISBN_LEN).required(),
+        publicationDate: Joi.date().required(),
+        isAvailable: Joi.boolean().required(),
+        tags: Joi.array().items(Joi.string().min(MIN_TAG_LEN).max(MAX_TAG_LEN).required()),
+    });
+
+    app.all(ValidUrlAddresses.Books, async (req, res, next) => {
+        await validationMiddleware(req, res, booksSchema, next);
+    });
+
+    app.post(ValidUrlAddresses.Books, async (req, res) => {
+        const book = await req.body;
+
+        res.status(HttpResCodes.Accepted).send(book);
+    });
+
     app.all(ValidUrlAddresses.General, async (req, res) => {
         res.status(HttpResCodes.NotFound).send("404! Page not found");
     });
