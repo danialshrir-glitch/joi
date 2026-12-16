@@ -1,6 +1,7 @@
 import Joi from "joi";
 import express from "express";
 import compression from "compression";
+import fs from "fs/promises";
 import dotenv from "dotenv";
 import env from "env-var";
 
@@ -11,6 +12,8 @@ const MAX_AUTHOR_LEN = 50;
 const EXACT_ISBN_LEN = 13;
 const MIN_TAG_LEN = 3;
 const MAX_TAG_LEN = 30;
+const BOOKS_FILENAME_PATH = "./books.json";
+const ENCODING_DATA_TYPE = "UTF-8";
 const EnvironmentVariableNames = Object.freeze({
     PORT: "PORT",
 });
@@ -50,6 +53,24 @@ const validationMiddleware = async (req, res, schema, next) => {
     next();
 };
 
+const getBooks = async () => {
+    try {
+        const books = String(await fs.readFile(BOOKS_FILENAME_PATH, ENCODING_DATA_TYPE));
+
+        return books;
+    } catch (err) {
+        return [];
+    }
+};
+
+const saveBooks = async (res, books) => {
+    try {
+        await fs.writeFile(BOOKS_FILENAME_PATH, books);
+    } catch (err) {
+        return res.status(HttpResCodes.InternalServerError).send("500! Couldn't save books data in file");
+    }
+};
+
 const handleApp = async (app) => {
     app.use(compression());
     app.use(express.json());
@@ -70,11 +91,23 @@ const handleApp = async (app) => {
     app.post(ValidUrlAddresses.Books, async (req, res) => {
         const book = await req.body;
 
-        res.status(HttpResCodes.Accepted).send(book);
+        const booksFileData = await getBooks();
+
+        const allBooks = booksFileData.length === 0 ? booksFileData : JSON.parse(booksFileData);
+
+        allBooks.push(book);
+
+        await saveBooks(res, JSON.stringify(allBooks));
+
+        res.status(HttpResCodes.Accepted).send(`List of all current books: ${JSON.stringify(allBooks)}`);
+
+        return;
     });
 
     app.all(ValidUrlAddresses.General, async (req, res) => {
         res.status(HttpResCodes.NotFound).send("404! Page not found");
+
+        return;
     });
 
     app.use((err, req, res, next) => {
@@ -83,6 +116,8 @@ const handleApp = async (app) => {
         res.status(HttpResCodes.InternalServerError).send(
             "Internal server error, couldn't continue processing information"
         );
+
+        return;
     });
 };
 
@@ -102,4 +137,4 @@ export const main = async () => {
 
 main();
 
-export { getConfig, handleApp };
+export { getConfig, validationMiddleware, getBooks, handleApp };
