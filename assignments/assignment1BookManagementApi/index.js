@@ -71,17 +71,43 @@ const saveBooks = async (res, books) => {
     }
 };
 
+const checkUniquenessId = (book, books) => {
+    return books.find((curBook) => curBook.isbn === book.isbn) === undefined;
+};
+
 const handleApp = async (app) => {
     app.use(compression());
     app.use(express.json());
 
     const booksSchema = Joi.object({
-        title: Joi.string().pattern(/^[A-Za-z\s\-\.]+$/).min(MIN_TITLE_LEN).max(MAX_TITLE_LEN).required(),
-        author: Joi.string().pattern(/^[A-Za-z\s\-\.]+$/).min(MIN_AUTHOR_LEN).max(MAX_AUTHOR_LEN).required(),
+        title: Joi.string()
+            .pattern(/^[A-Za-z\s\-\.]+$/)
+            .min(MIN_TITLE_LEN)
+            .max(MAX_TITLE_LEN)
+            .required(),
+        author: Joi.string()
+            .pattern(/^[A-Za-z\s\-\.]+$/)
+            .min(MIN_AUTHOR_LEN)
+            .max(MAX_AUTHOR_LEN)
+            .required(),
         isbn: Joi.string().alphanum().length(EXACT_ISBN_LEN).required(),
         publicationDate: Joi.date().required(),
         isAvailable: Joi.boolean().required(),
-        tags: Joi.array().items(Joi.string().pattern(/^[A-Za-z\s\-]+$/).min(MIN_TAG_LEN).max(MAX_TAG_LEN).required()).required(),
+        tags: Joi.array()
+            .items(
+                Joi.string()
+                    .pattern(/^[A-Za-z\s\-]+$/)
+                    .min(MIN_TAG_LEN)
+                    .max(MAX_TAG_LEN)
+                    .required()
+            )
+            .required(),
+    });
+
+    app.get(ValidUrlAddresses.Books, async (req, res) => {
+        const books = await getBooks();
+
+        res.status(HttpResCodes.Accepted).send(`List of all books: ${books}`);
     });
 
     app.all(ValidUrlAddresses.Books, async (req, res, next) => {
@@ -94,6 +120,9 @@ const handleApp = async (app) => {
         const booksFileData = await getBooks();
 
         const allBooks = booksFileData.length === 0 ? booksFileData : JSON.parse(booksFileData);
+
+        if (!checkUniquenessId(book, allBooks))
+            return res.status(HttpResCodes.BadRequest).send("400! Couldn't save book because its ISBN already appears in the list");
 
         allBooks.push(book);
 
@@ -137,4 +166,4 @@ export const main = async () => {
 
 main();
 
-export { getConfig, validationMiddleware, getBooks, handleApp };
+export { getConfig, validationMiddleware, getBooks, checkUniquenessId, handleApp };
