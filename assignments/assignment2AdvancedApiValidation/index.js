@@ -29,6 +29,8 @@ const EnvironmentVariableNames = Object.freeze({
 const ValidUrlAddresses = Object.freeze({
     Books: "/books",
     BooksIsbn: "/books/:isbn",
+    GetAvailable: "/books/available",
+    PutRate: "/books/:isbn/rate",
     General: "/{*splat}",
 });
 const HttpResCodes = Object.freeze({
@@ -87,6 +89,10 @@ const bookNotExist = async (books, book) => {
 
 const findMatchingBook = async (books, isbn) => {
     return await books.find((book) => book.isbn === isbn);
+};
+
+const findAllAvailable = async (books) => {
+    return await books.map((book) => book.status === ValidStautses.Available);
 };
 
 const handleApp = async (app) => {
@@ -183,6 +189,23 @@ const handleApp = async (app) => {
         res.status(HttpResCodes.Accepted).send(
             `Book was deleted successfully! Updated array: ${JSON.stringify(allBooksAfterDeletion)}`
         );
+    });
+
+    app.get(ValidUrlAddresses.GetAvailable, async (req, res) => {
+        const originalBooksArray = await getBooks();
+
+        const allBooks = originalBooksArray === undefined ? [] : JSON.parse(originalBooksArray);
+
+        if (allBooks.length === 0)
+            return res
+                .status(HttpResCodes.NotFound)
+                .send("404! No books were created and so no book is currently available");
+
+        const allAvailableBooks = await findAllAvailable(allBooks);
+
+        res.status(HttpResCodes.Accepted).send(`
+            All currently available books: ${JSON.stringify(allAvailableBooks)}    
+        `);
     });
 
     app.use(ValidUrlAddresses.Books, async (req, res, next) => {
