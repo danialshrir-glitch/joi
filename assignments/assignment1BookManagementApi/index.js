@@ -38,14 +38,10 @@ const getConfig = () => {
 const validationMiddleware = async (req, res, schema, next) => {
     const reqBody = await req.body;
 
-    if (reqBody === undefined) return res.status(HttpResCodes.BadRequest).send("400! No object was sent.");
-
-    const book = reqBody.book;
-
-    if (book === undefined) return res.status(HttpResCodes.BadRequest).send("400! No book was sent.");
+    if (reqBody === undefined) return res.status(HttpResCodes.BadRequest).send("400! No book was sent.");
 
     try {
-        await schema.validateAsync(book);
+        await schema.validateAsync(reqBody);
     } catch (err) {
         return res.status(HttpResCodes.BadRequest).send("400! Some details on book are missing or invalid.");
     }
@@ -55,11 +51,11 @@ const validationMiddleware = async (req, res, schema, next) => {
 
 const getBooks = async () => {
     try {
-        const books = String(await fs.readFile(BOOKS_FILENAME_PATH, ENCODING_DATA_TYPE));
+        const books = await fs.readFile(BOOKS_FILENAME_PATH, ENCODING_DATA_TYPE);
 
         return books;
     } catch (err) {
-        return [];
+        return "[]";
     }
 };
 
@@ -73,6 +69,10 @@ const saveBooks = async (res, books) => {
 
 const checkUniquenessId = (book, books) => {
     return books.find((curBook) => curBook.isbn === book.isbn) === undefined;
+};
+
+const findMatchingBook = async (books, isbn) => {
+    return books.find((book) => book.isbn === isbn);
 };
 
 const handleApp = async (app) => {
@@ -105,24 +105,42 @@ const handleApp = async (app) => {
     });
 
     app.get(ValidUrlAddresses.Books, async (req, res) => {
-        const books = await getBooks();
+        const books = JSON.stringify(await getBooks());
 
         res.status(HttpResCodes.Accepted).send(`List of all books: ${books}`);
     });
 
-    app.all(ValidUrlAddresses.Books, async (req, res, next) => {
+    app.get(ValidUrlAddresses.BooksIsbn, async (req, res) => {
+        const isbn = await req.params.isbn;
+
+        const books = JSON.parse(await getBooks());
+
+        if (books.length === 0)
+            return res
+                .status(HttpResCodes.BadRequest)
+                .send("400! No books currently exist and so no book with same ISBN code is available");
+
+        const sameIsbnBook = await findMatchingBook(books, isbn);
+
+        if (sameIsbnBook === undefined)
+            return res.status(HttpResCodes.BadRequest).send("Couldn't find a book with matching ISBN");
+
+        res.status(HttpResCodes.Accepted).send(`Requested book: ${JSON.stringify(sameIsbnBook)}`);
+    });
+
+    app.use(ValidUrlAddresses.Books, async (req, res, next) => {
         await validationMiddleware(req, res, booksSchema, next);
     });
 
     app.post(ValidUrlAddresses.Books, async (req, res) => {
         const book = await req.body;
 
-        const booksFileData = await getBooks();
-
-        const allBooks = booksFileData.length === 0 ? booksFileData : JSON.parse(booksFileData);
+        const allBooks = JSON.parse(await getBooks());
 
         if (!checkUniquenessId(book, allBooks))
-            return res.status(HttpResCodes.BadRequest).send("400! Couldn't save book because its ISBN already appears in the list");
+            return res
+                .status(HttpResCodes.BadRequest)
+                .send("400! Couldn't save book because its ISBN already appears in the list");
 
         allBooks.push(book);
 
@@ -131,6 +149,35 @@ const handleApp = async (app) => {
         res.status(HttpResCodes.Accepted).send(`List of all current books: ${JSON.stringify(allBooks)}`);
 
         return;
+    });
+
+    app.post(ValidUrlAddresses.BooksIsbn, async (req, res) => {
+        const bookIsbn = req.params.isbn;
+
+        const reassignedBook = await req.body;
+
+        if (reassignedBook.isbn !== bookIsbn)
+            return res.status(HttpResCodes.BadRequest).send("400! ISBN in URL doesn't match ISBN in book");
+
+        const allBooks = JSON.parse(await getBooks());
+
+        const originalBook = await findMatchingBook(allBooks, bookIsbn);
+
+        if (originalBook === undefined)
+            return res.status(HttpResCodes.BadRequest).send("400! Couldn't find a book with matching ISBN");
+
+        const updatedBooksArray = allBooks.map((curBook) => {
+            if (curBook.isbn === bookIsbn) return reassignedBook;
+
+            return curBook;
+        });
+
+        await saveBooks(res, JSON.stringify(updatedBooksArray));
+
+        res.status(HttpResCodes.Accepted).send(`
+            Original book: ${JSON.stringify(originalBook)},
+            New book: ${JSON.stringify(reassignedBook)}    
+        `);
     });
 
     app.all(ValidUrlAddresses.General, async (req, res) => {
