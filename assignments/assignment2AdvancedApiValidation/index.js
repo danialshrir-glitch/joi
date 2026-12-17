@@ -10,8 +10,12 @@ const MAX_TITLE_LEN = 100;
 const MIN_AUTHOR_LEN = 3;
 const MAX_AUTHOR_LEN = 50;
 const EXACT_ISBN_LEN = 13;
+const MIN_TAGS_NUMBER = 1;
 const MIN_TAG_LEN = 3;
 const MAX_TAG_LEN = 30;
+const MIN_SCORE = 1;
+const MAX_SCORE = 5;
+const MAX_RATINGS_PER_USER = 1;
 const BOOKS_FILENAME_PATH = "./books.json";
 const ENCODING_DATA_TYPE = "UTF-8";
 const ValidStautses = Object.freeze({
@@ -111,6 +115,8 @@ const handleApp = async (app) => {
                     .max(MAX_TAG_LEN)
                     .required()
             )
+            .min(MIN_TAGS_NUMBER)
+            .unique()
             .required(),
         status: Joi.string()
             .valid(...Object.values(ValidStautses))
@@ -118,12 +124,16 @@ const handleApp = async (app) => {
         ratings: Joi.array()
             .items(
                 Joi.object({
-                    user: Joi.string().required(),
-                    score: Joi.number().required(),
+                    user: Joi.string().email().required(),
+                    score: Joi.number().min(MIN_SCORE).max(MAX_SCORE).required(),
                 }).required()
             )
+            .max(MAX_RATINGS_PER_USER)
             .required(),
-        borrowedBy: Joi.string().email().required(),
+        borrowedBy: Joi.string().email().when("isAvailable", {
+            is: false,
+            then: Joi.required(),
+        }),
     });
 
     app.get(ValidUrlAddresses.Books, async (req, res) => {
