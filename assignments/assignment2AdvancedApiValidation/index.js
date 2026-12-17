@@ -14,6 +14,11 @@ const MIN_TAG_LEN = 3;
 const MAX_TAG_LEN = 30;
 const BOOKS_FILENAME_PATH = "./books.json";
 const ENCODING_DATA_TYPE = "UTF-8";
+const ValidStautses = Object.freeze({
+    Available: "available",
+    Ratings: "borrowed",
+    Lost: "lost",
+});
 const EnvironmentVariableNames = Object.freeze({
     PORT: "PORT",
 });
@@ -43,6 +48,7 @@ const validationMiddleware = async (req, res, schema, next) => {
     try {
         await schema.validateAsync(reqBody);
     } catch (err) {
+        console.log(err);
         return res.status(HttpResCodes.BadRequest).send("400! Some details on book are missing or invalid.");
     }
 
@@ -106,6 +112,18 @@ const handleApp = async (app) => {
                     .required()
             )
             .required(),
+        status: Joi.string()
+            .valid(...Object.values(ValidStautses))
+            .required(),
+        ratings: Joi.array()
+            .items(
+                Joi.object({
+                    user: Joi.string().required(),
+                    score: Joi.number().required(),
+                }).required()
+            )
+            .required(),
+        borrowedBy: Joi.string().email().required(),
     });
 
     app.get(ValidUrlAddresses.Books, async (req, res) => {
@@ -146,9 +164,7 @@ const handleApp = async (app) => {
         const allBooks = originalBooksArray === undefined ? [] : JSON.parse(originalBooksArray);
 
         if (!(await bookIsbnExist(allBooks, isbn)))
-            return res
-                .status(HttpResCodes.NotFound)
-                .send("404! Couldn't delete requested book since it doesn't exist");
+            return res.status(HttpResCodes.NotFound).send("404! Couldn't delete requested book since it doesn't exist");
 
         const allBooksAfterDeletion = allBooks.filter((book) => book.isbn !== isbn);
 
