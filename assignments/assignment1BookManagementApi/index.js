@@ -53,9 +53,9 @@ const getBooks = async () => {
     try {
         const books = await fs.readFile(BOOKS_FILENAME_PATH, ENCODING_DATA_TYPE);
 
-        return books;
+        return !books || books.length === 0 ? undefined : books;
     } catch (err) {
-        return "[]";
+        return undefined;
     }
 };
 
@@ -67,12 +67,16 @@ const saveBooks = async (res, books) => {
     }
 };
 
-const checkUniquenessId = (book, books) => {
-    return books.find((curBook) => curBook.isbn === book.isbn) === undefined;
+const bookIsbnExist = async (books, isbn) => {
+    return (await books.find((book) => book.isbn === isbn)) !== undefined;
+};
+
+const bookNotExist = async (books, book) => {
+    return (await books.find((curBook) => curBook.isbn === book.isbn)) === undefined;
 };
 
 const findMatchingBook = async (books, isbn) => {
-    return books.find((book) => book.isbn === isbn);
+    return await books.find((book) => book.isbn === isbn);
 };
 
 const handleApp = async (app) => {
@@ -105,27 +109,54 @@ const handleApp = async (app) => {
     });
 
     app.get(ValidUrlAddresses.Books, async (req, res) => {
-        const books = JSON.stringify(await getBooks());
+        const originalBooksArray = await getBooks();
 
-        res.status(HttpResCodes.Accepted).send(`List of all books: ${books}`);
+        const allBooks = originalBooksArray === undefined ? [] : JSON.parse(originalBooksArray);
+
+        const booksData = allBooks.length === 0 ? "[]" : JSON.stringify(allBooks);
+
+        res.status(HttpResCodes.Accepted).send(`List of all books: ${booksData}`);
     });
 
     app.get(ValidUrlAddresses.BooksIsbn, async (req, res) => {
         const isbn = await req.params.isbn;
 
-        const books = JSON.parse(await getBooks());
+        const originalBooksArray = await getBooks();
 
-        if (books.length === 0)
+        const allBooks = originalBooksArray === undefined ? [] : JSON.parse(originalBooksArray);
+
+        if (allBooks.length === 0)
             return res
                 .status(HttpResCodes.BadRequest)
                 .send("400! No books currently exist and so no book with same ISBN code is available");
 
-        const sameIsbnBook = await findMatchingBook(books, isbn);
+        const sameIsbnBook = await findMatchingBook(allBooks, isbn);
 
         if (sameIsbnBook === undefined)
             return res.status(HttpResCodes.BadRequest).send("Couldn't find a book with matching ISBN");
 
         res.status(HttpResCodes.Accepted).send(`Requested book: ${JSON.stringify(sameIsbnBook)}`);
+    });
+
+    app.delete(ValidUrlAddresses.BooksIsbn, async (req, res) => {
+        const isbn = req.params.isbn;
+
+        const originalBooksArray = await getBooks();
+
+        const allBooks = originalBooksArray === undefined ? [] : JSON.parse(originalBooksArray);
+
+        if (!(await bookIsbnExist(allBooks, isbn)))
+            return res
+                .status(HttpResCodes.NotFound)
+                .send("404! Couldn't delete requested book since it doesn't exist");
+
+        const allBooksAfterDeletion = allBooks.filter((book) => book.isbn !== isbn);
+
+        await saveBooks(res, JSON.stringify(allBooksAfterDeletion));
+
+        res.status(HttpResCodes.Accepted).send(
+            `Book was deleted successfully! Updated array: ${JSON.stringify(allBooksAfterDeletion)}`
+        );
     });
 
     app.use(ValidUrlAddresses.Books, async (req, res, next) => {
@@ -135,9 +166,11 @@ const handleApp = async (app) => {
     app.post(ValidUrlAddresses.Books, async (req, res) => {
         const book = await req.body;
 
-        const allBooks = JSON.parse(await getBooks());
+        const originalBooksArray = await getBooks();
 
-        if (!checkUniquenessId(book, allBooks))
+        const allBooks = originalBooksArray === undefined ? [] : JSON.parse(originalBooksArray);
+
+        if (!(await bookNotExist(allBooks, book)))
             return res
                 .status(HttpResCodes.BadRequest)
                 .send("400! Couldn't save book because its ISBN already appears in the list");
@@ -159,12 +192,14 @@ const handleApp = async (app) => {
         if (reassignedBook.isbn !== bookIsbn)
             return res.status(HttpResCodes.BadRequest).send("400! ISBN in URL doesn't match ISBN in book");
 
-        const allBooks = JSON.parse(await getBooks());
+        const originalBooksArray = await getBooks();
+
+        const allBooks = originalBooksArray === undefined ? [] : JSON.parse(originalBooksArray);
 
         const originalBook = await findMatchingBook(allBooks, bookIsbn);
 
         if (originalBook === undefined)
-            return res.status(HttpResCodes.BadRequest).send("400! Couldn't find a book with matching ISBN");
+            return res.status(HttpResCodes.NotFound).send("404! Couldn't find a book with matching ISBN");
 
         const updatedBooksArray = allBooks.map((curBook) => {
             if (curBook.isbn === bookIsbn) return reassignedBook;
@@ -213,4 +248,4 @@ export const main = async () => {
 
 main();
 
-export { getConfig, validationMiddleware, getBooks, checkUniquenessId, handleApp };
+export { getConfig, validationMiddleware, getBooks, bookNotExist as checkUniquenessId, handleApp };
