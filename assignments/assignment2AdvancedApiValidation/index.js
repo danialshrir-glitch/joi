@@ -47,7 +47,7 @@ const getConfig = () => {
     return environmentVariables.parsed;
 };
 
-const bookValidationMiddleware = async (req, res, schema, next) => {
+const bookValidationMiddleware = async (req, res, schema) => {
     const reqBody = await req.body;
 
     if (reqBody === undefined) return res.status(HttpResCodes.BadRequest).send("400! No book was sent.");
@@ -58,7 +58,7 @@ const bookValidationMiddleware = async (req, res, schema, next) => {
         return res.status(HttpResCodes.BadRequest).send("400! Some details on book are missing or invalid.");
     }
 
-    next();
+    return true;
 };
 
 const validateIsbn = async (req, res, schema) => {
@@ -118,6 +118,35 @@ const newRatingValidationMiddleware = async (req, res) => {
     return true;
 };
 
+const updateRatingValidationMiddleware = async (req, res) => {
+    const rating = req.body;
+
+    const isbn = req.params.isbn;
+
+    const originalBooksArray = await getBooks();
+
+    const allBooks = originalBooksArray === undefined ? [] : JSON.parse(originalBooksArray);
+
+    if (allBooks.length === 0)
+        return res
+            .status(HttpResCodes.NotFound)
+            .send("404! No books were created and so no book is currently available");
+
+    if (!(await bookIsbnExist(allBooks, isbn)))
+        return res.status(HttpResCodes.NotFound).send("404! Book wasn't found");
+
+    const book = await findMatchingBook(allBooks, isbn);
+
+    const bookRatings = book.ratings;
+
+    const user = rating.user;
+
+    if (!(await foundUserRating(bookRatings, user)))
+        return res.status(HttpResCodes.NotFound).send("404! User didn't review the book yet");
+
+    return true;
+};
+
 const getBooks = async () => {
     try {
         const books = await fs.readFile(BOOKS_FILENAME_PATH, ENCODING_DATA_TYPE);
@@ -134,6 +163,8 @@ const saveBooks = async (res, books) => {
     } catch (err) {
         return res.status(HttpResCodes.InternalServerError).send("500! Couldn't save books data in file");
     }
+
+    return true;
 };
 
 const bookIsbnExist = async (books, isbn) => {
@@ -164,13 +195,19 @@ const foundUserRating = async (ratings, user) => {
     return (await ratings.find((r) => r.user === user)) !== undefined;
 };
 
-const replaceUserRating = async (ratings, rating) => {
+const updateUserRating = async (ratings, rating) => {
     return await ratings.map((curRating) => {
         return curRating.user === rating.user ? rating : curRating;
     });
 };
 
 const handleApp = async (app) => {
+    const booksRouter = express.Router();
+    const booksIsbnRouter = express.Router();
+    const getAvailableRouter = express.Router();
+    const putAddRateRouter = express.Router();
+    const putUpdateRateRouter = express.Router();
+    
     app.use(compression());
     app.use(express.json());
 
@@ -238,7 +275,7 @@ const handleApp = async (app) => {
 
         const booksData = allBooks.length === 0 ? "[]" : JSON.stringify(allBooks);
 
-        return res.status(HttpResCodes.Accepted).send(`List of all books: ${booksData}`);
+        res.status(HttpResCodes.Accepted).send(`List of all books: ${booksData}`);
     });
 
     app.get(ValidUrlAddresses.GetAvailable, async (req, res) => {
@@ -253,7 +290,7 @@ const handleApp = async (app) => {
 
         const allAvailableBooks = await findAllAvailable(allBooks);
 
-        return res.status(HttpResCodes.Accepted).send(`
+        res.status(HttpResCodes.Accepted).send(`
             All currently available books: ${JSON.stringify(allAvailableBooks)}    
         `);
     });
@@ -281,7 +318,7 @@ const handleApp = async (app) => {
         if (sameIsbnBook === undefined)
             return res.status(HttpResCodes.NotFound).send("404! Couldn't find a book with matching ISBN");
 
-        return res.status(HttpResCodes.Accepted).send(`Requested book: ${JSON.stringify(sameIsbnBook)}`);
+        res.status(HttpResCodes.Accepted).send(`Requested book: ${JSON.stringify(sameIsbnBook)}`);
     });
 
     app.delete(ValidUrlAddresses.BooksIsbn, async (req, res) => {
@@ -306,7 +343,9 @@ const handleApp = async (app) => {
     });
 
     app.all(ValidUrlAddresses.Books, async (req, res, next) => {
-        await bookValidationMiddleware(req, res, booksSchema, next);
+        const wasValidated = await bookValidationMiddleware(req, res, booksSchema, next);
+
+        if (wasValidated === true) next();
     });
 
     app.post(ValidUrlAddresses.Books, async (req, res) => {
@@ -358,6 +397,7 @@ const handleApp = async (app) => {
     });
 
     app.all(ValidUrlAddresses.PutAddRate, async (req, res, next) => {
+        console.log("put1");
         const approvedIsbn = await validateIsbn(req, res, isbnSubschema);
 
         if (approvedIsbn !== true) return;
@@ -376,9 +416,7 @@ const handleApp = async (app) => {
 
         const isbn = req.params.isbn;
 
-        const originalBookArray = await getBooks();
-
-        const allBooks = originalBookArray === undefined ? [] : JSON.parse(originalBookArray);
+        const allBooks = JSON.parse(await getBooks());
 
         const book = await findMatchingBook(allBooks, isbn);
 
@@ -390,6 +428,45 @@ const handleApp = async (app) => {
 
         res.status(HttpResCodes.Accepted).send(`
             New rating was added to book ISBN ${isbn}: ${rating}
+        `);
+    });
+
+    app.all(ValidUrlAddresses.PutUpdateRate, async (req, res, next) => {
+        const approvedIsbn = await validateIsbn(req, res, isbnSubschema);
+
+        if (approvedIsbn !== true) return;
+
+        const approvedRating = await ratingValidationMiddleware(req, res, ratingSubschema);
+
+        if (approvedRating !== true) return;
+
+        const approvedUpdate = await updateRatingValidationMiddleware(req, res);
+
+        if (approvedUpdate === true) next();
+    });
+
+    app.put(ValidUrlAddresses.PutUpdateRate, async (req, res) => {
+        const rating = req.body;
+
+        const isbn = req.params.isbn;
+
+        const allBooks = JSON.parse(await getBooks());
+
+        const book = await findMatchingBook(allBooks, isbn);
+
+        const originalBookRatings = book.ratings;
+
+        const updatedRatingsArr = await updateUserRating(originalBookRatings, rating);
+
+        book.ratings = updatedRatingsArr;
+
+        const updatedBooksArray = await updateAllBooks(allBooks, book, isbn);
+
+        await saveBooks(res, JSON.stringify(updatedBooksArray));
+
+        res.status(HttpResCodes.Accepted).send(`
+            Updated user ${rating.user} review of book ISBN ${isbn}.
+            New rating: ${JSON.stringify(rating)}
         `);
     });
 
