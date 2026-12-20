@@ -92,7 +92,10 @@ const findMatchingBook = async (books, isbn) => {
 };
 
 const findAllAvailable = async (books) => {
-    return await books.map((book) => book.status === ValidStautses.Available);
+    return await books.map((book) => {
+        if (book.status === ValidStautses.Available)
+            return book;
+    });
 };
 
 const handleApp = async (app) => {
@@ -152,6 +155,23 @@ const handleApp = async (app) => {
         res.status(HttpResCodes.Accepted).send(`List of all books: ${booksData}`);
     });
 
+    app.get(ValidUrlAddresses.GetAvailable, async (req, res) => {
+        const originalBooksArray = await getBooks();
+
+        const allBooks = originalBooksArray === undefined ? [] : JSON.parse(originalBooksArray);
+
+        if (allBooks.length === 0)
+            return res
+                .status(HttpResCodes.NotFound)
+                .send("404! No books were created and so no book is currently available");
+
+        const allAvailableBooks = await findAllAvailable(allBooks);
+
+        res.status(HttpResCodes.Accepted).send(`
+            All currently available books: ${JSON.stringify(allAvailableBooks)}    
+        `);
+    });
+
     app.get(ValidUrlAddresses.BooksIsbn, async (req, res) => {
         const isbn = await req.params.isbn;
 
@@ -189,23 +209,6 @@ const handleApp = async (app) => {
         res.status(HttpResCodes.Accepted).send(
             `Book was deleted successfully! Updated array: ${JSON.stringify(allBooksAfterDeletion)}`
         );
-    });
-
-    app.get(ValidUrlAddresses.GetAvailable, async (req, res) => {
-        const originalBooksArray = await getBooks();
-
-        const allBooks = originalBooksArray === undefined ? [] : JSON.parse(originalBooksArray);
-
-        if (allBooks.length === 0)
-            return res
-                .status(HttpResCodes.NotFound)
-                .send("404! No books were created and so no book is currently available");
-
-        const allAvailableBooks = await findAllAvailable(allBooks);
-
-        res.status(HttpResCodes.Accepted).send(`
-            All currently available books: ${JSON.stringify(allAvailableBooks)}    
-        `);
     });
 
     app.use(ValidUrlAddresses.Books, async (req, res, next) => {
