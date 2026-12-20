@@ -85,6 +85,8 @@ const ratingValidationMiddleware = async (req, res, schema) => {
     } catch (err) {
         return res.status(HttpResCodes.BadRequest).send("400! Some details on book are missing or invalid.");
     }
+
+    return true;
 };
 
 const newRatingValidationMiddleware = async (req, res) => {
@@ -298,9 +300,9 @@ const handleApp = async (app) => {
 
         await saveBooks(res, JSON.stringify(allBooksAfterDeletion));
 
-        return res
-            .status(HttpResCodes.Accepted)
-            .send(`Book was deleted successfully! Updated array: ${JSON.stringify(allBooksAfterDeletion)}`);
+        res.status(HttpResCodes.Accepted).send(
+            `Book was deleted successfully! Updated array: ${JSON.stringify(allBooksAfterDeletion)}`
+        );
     });
 
     app.all(ValidUrlAddresses.Books, async (req, res, next) => {
@@ -323,7 +325,7 @@ const handleApp = async (app) => {
 
         await saveBooks(res, JSON.stringify(allBooks));
 
-        return res.status(HttpResCodes.Accepted).send(`List of all current books: ${JSON.stringify(allBooks)}`);
+        res.status(HttpResCodes.Accepted).send(`List of all current books: ${JSON.stringify(allBooks)}`);
     });
 
     app.post(ValidUrlAddresses.BooksIsbn, async (req, res) => {
@@ -349,16 +351,20 @@ const handleApp = async (app) => {
 
         await saveBooks(res, JSON.stringify(updatedBooksArray));
 
-        return res.status(HttpResCodes.Accepted).send(`
+        res.status(HttpResCodes.Accepted).send(`
             Original book: ${JSON.stringify(originalBook)},
             New book: ${JSON.stringify(reassignedBook)}    
         `);
     });
 
     app.all(ValidUrlAddresses.PutAddRate, async (req, res, next) => {
-        await validateIsbn(req, res, isbnSubschema);
+        const approvedIsbn = await validateIsbn(req, res, isbnSubschema);
 
-        await ratingValidationMiddleware(req, res, ratingSubschema);
+        if (approvedIsbn !== true) return;
+
+        const approvedRating = await ratingValidationMiddleware(req, res, ratingSubschema);
+
+        if (approvedRating !== true) return;
 
         const wasApproved = await newRatingValidationMiddleware(req, res);
 
@@ -382,7 +388,7 @@ const handleApp = async (app) => {
 
         await saveBooks(res, JSON.stringify(updatedBooksArray));
 
-        return res.status(HttpResCodes.Accepted).send(`
+        res.status(HttpResCodes.Accepted).send(`
             New rating was added to book ISBN ${isbn}: ${rating}
         `);
     });
