@@ -10,7 +10,6 @@ const MAX_TITLE_LEN = 100;
 const MIN_AUTHOR_LEN = 3;
 const MAX_AUTHOR_LEN = 50;
 const EXACT_ISBN_LEN = 13;
-const DATE_SEP = "/";
 const MIN_TAGS_NUMBER = 1;
 const MIN_TAG_LEN = 3;
 const MAX_TAG_LEN = 30;
