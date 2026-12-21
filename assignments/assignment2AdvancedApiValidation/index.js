@@ -141,7 +141,7 @@ const validateYear = async (req, res) => {
     return true;
 };
 
-const booksYearValidationMiddleware = async (req, res) => {
+const yearExistsValidationMiddleware = async (req, res) => {
     const year = Number(req.params.year);
 
     const allBooks = JSON.parse(await getBooks());
@@ -149,6 +149,33 @@ const booksYearValidationMiddleware = async (req, res) => {
     if (!(await publishedInYearExists(allBooks, year)))
         return res.status(HttpResCodes.NotFound).send(`
             404! No book in the list was released in the year ${year}
+        `);
+
+    return true;
+};
+
+const validateGenre = async (req, res, schema) => {
+    const genre = req.params.genre;
+
+    try {
+        await schema.validateAsync(genre);
+    } catch (err) {
+        return res.status(HttpResCodes.BadRequest).send(`
+            40! Genre ${genre} is invalid. Insert a valid genre
+        `);
+    }
+
+    return true;
+};
+
+const genreExistsValidationMiddleware = async (req, res) => {
+    const genre = req.params.genre;
+
+    const allBooks = JSON.parse(await getBooks());
+
+    if (!(await bookInGenreExists(allBooks, genre)))
+        return res.status(HttpResCodes.NotFound).send(`
+            No book in genre ${genre} exists in the list
         `);
 
     return true;
@@ -209,14 +236,7 @@ const updateRatingValidationMiddleware = async (req, res) => {
 
     const isbn = req.params.isbn;
 
-    const originalBooksArray = await getBooks();
-
-    const allBooks = originalBooksArray === undefined ? [] : JSON.parse(originalBooksArray);
-
-    if (allBooks.length === 0)
-        return res
-            .status(HttpResCodes.NotFound)
-            .send("404! No books were created and so no book is currently available");
+    const allBooks = JSON.parse(await getBooks());
 
     if (!(await bookIsbnExist(allBooks, isbn))) return res.status(HttpResCodes.NotFound).send("404! Book wasn't found");
 
@@ -259,6 +279,32 @@ const findAllYearBooks = async (books, year) => {
         const publishYear = publishDate.getFullYear();
 
         return publishYear === year;
+    });
+};
+
+const bookInGenreExists = async (books, genre) => {
+    return (
+        (await books.find(async (book) => {
+            const tags = book.tags;
+
+            return (
+                (await tags.find((tag) => {
+                    return tag.toLowerCase() === genre.toLowerCase();
+                })) !== undefined
+            );
+        })) !== undefined
+    );
+};
+
+const findBooksInGenre = async (books, genre) => {
+    return await books.find(async (book) => {
+        const tags = book.tags;
+
+        return (
+            (await tags.find((tag) => {
+                return tag.toLowerCase() === genre.toLowerCase();
+            })) !== undefined
+        );
     });
 };
 
@@ -398,7 +444,7 @@ const handleApp = async (app) => {
 
         if (validatedYear !== true) return;
 
-        const validatedYearExistence = await booksYearValidationMiddleware(req, res);
+        const validatedYearExistence = await yearExistsValidationMiddleware(req, res);
 
         if (validatedYearExistence === true) next();
     });
@@ -412,6 +458,28 @@ const handleApp = async (app) => {
 
         res.status(HttpResCodes.Accepted).send(`
             All books released in ${year}: ${JSON.stringify(allPublishYearBooks)}.    
+        `);
+    });
+
+    app.use(ValidUrlAddresses.GetGenre, async (req, res, next) => {
+        const validatedGenre = await validateGenre(req, res, tagSubschema);
+
+        if (validatedGenre !== true) return;
+
+        const validatedExistence = await genreExistsValidationMiddleware(req, res);
+
+        if (validatedExistence === true) next();
+    });
+
+    app.get(ValidUrlAddresses.GetGenre, async (req, res) => {
+        const genre = req.params.genre;
+
+        const allBooks = JSON.parse(await getBooks());
+
+        const allBooksInGenre = await findBooksInGenre(allBooks, genre);
+
+        res.status(HttpResCodes.Accepted).send(`
+            All books in the ${genre.toLowerCase()} genre: ${JSON.stringify(allBooksInGenre)}    
         `);
     });
 
@@ -513,9 +581,7 @@ const handleApp = async (app) => {
         if (reassignedBook.isbn !== bookIsbn)
             return res.status(HttpResCodes.BadRequest).send("400! ISBN in URL doesn't match ISBN in book");
 
-        const originalBooksArray = await getBooks();
-
-        const allBooks = originalBooksArray === undefined ? [] : JSON.parse(originalBooksArray);
+        const allBooks = JSON.parse(await getBooks());
 
         const originalBook = await findMatchingBook(allBooks, bookIsbn);
 
