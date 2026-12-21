@@ -10,6 +10,7 @@ const MAX_TITLE_LEN = 100;
 const MIN_AUTHOR_LEN = 3;
 const MAX_AUTHOR_LEN = 50;
 const EXACT_ISBN_LEN = 13;
+const DATE_SEP = "/";
 const MIN_TAGS_NUMBER = 1;
 const MIN_TAG_LEN = 3;
 const MAX_TAG_LEN = 30;
@@ -124,6 +125,35 @@ const foundAuthorInBooks = async (req, res) => {
     return true;
 };
 
+const validateYear = async (req, res) => {
+    const year = req.params.year;
+
+    const yearValidationSubschema = Joi.number().integer().positive().required();
+
+    try {
+        await yearValidationSubschema.validateAsync(year);
+    } catch (err) {
+        return res.status(HttpResCodes.BadRequest).send(`
+            Year ${year} is invalid. Try a valid year.    
+        `);
+    }
+
+    return true;
+};
+
+const booksYearValidationMiddleware = async (req, res) => {
+    const year = Number(req.params.year);
+
+    const allBooks = JSON.parse(await getBooks());
+
+    if (!(await publishedInYearExists(allBooks, year)))
+        return res.status(HttpResCodes.NotFound).send(`
+            404! No book in the list was released in the year ${year}
+        `);
+
+    return true;
+};
+
 const validateIsbn = async (req, res, schema) => {
     const isbn = req.params.isbn;
 
@@ -207,7 +237,29 @@ const authorNameExists = async (books, author) => {
 };
 
 const allAuthorBooks = async (books, author) => {
-    return books.filter((book) => book.author === author);
+    return await books.filter((book) => book.author === author);
+};
+
+const publishedInYearExists = async (books, year) => {
+    return (
+        (await books.find((book) => {
+            const publishDate = new Date(book.publicationDate);
+
+            const publishYear = publishDate.getFullYear();
+
+            return publishYear === year;
+        })) !== undefined
+    );
+};
+
+const findAllYearBooks = async (books, year) => {
+    return await books.filter((book) => {
+        const publishDate = new Date(book.publicationDate);
+
+        const publishYear = publishDate.getFullYear();
+
+        return publishYear === year;
+    });
 };
 
 const bookIsbnExist = async (books, isbn) => {
@@ -338,6 +390,28 @@ const handleApp = async (app) => {
 
         res.status(HttpResCodes.Accepted).send(`
             All books of author ${author}: ${JSON.stringify(authorBooks)}    
+        `);
+    });
+
+    app.use(ValidUrlAddresses.GetPublicationYear, async (req, res, next) => {
+        const validatedYear = await validateYear(req, res);
+
+        if (validatedYear !== true) return;
+
+        const validatedYearExistence = await booksYearValidationMiddleware(req, res);
+
+        if (validatedYearExistence === true) next();
+    });
+
+    app.get(ValidUrlAddresses.GetPublicationYear, async (req, res) => {
+        const year = Number(req.params.year);
+
+        const allBooks = JSON.parse(await getBooks());
+
+        const allPublishYearBooks = await findAllYearBooks(allBooks, year);
+
+        res.status(HttpResCodes.Accepted).send(`
+            All books released in ${year}: ${JSON.stringify(allPublishYearBooks)}.    
         `);
     });
 
