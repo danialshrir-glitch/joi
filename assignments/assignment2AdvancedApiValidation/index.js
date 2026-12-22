@@ -13,6 +13,7 @@ const EXACT_ISBN_LEN = 13;
 const MIN_TAGS_NUMBER = 1;
 const MIN_TAG_LEN = 3;
 const MAX_TAG_LEN = 30;
+const MIN_SUMMARY_LEN = 2;
 const MIN_SCORE = 1;
 const MAX_SCORE = 5;
 const BOOKS_FILENAME_PATH = "./books.json";
@@ -21,6 +22,18 @@ const ValidStautses = Object.freeze({
     Available: "available",
     Borrowed: "borrowed",
     Lost: "lost",
+});
+const WordsPerGenre = Object.freeze({
+    Action: "act",
+    Adventure: "adventure",
+    Comedy: "laugh",
+    Crime: "crime",
+    Mystery: "mysterious",
+    Fantasy: "fantasy",
+    Horror: "horror",
+    Superhero: "superhero",
+    Romance: "Romantic",
+    Biography: "real",
 });
 const EnvironmentVariableNames = Object.freeze({
     PORT: "PORT",
@@ -382,6 +395,38 @@ const updateUserRating = async (ratings, rating) => {
     });
 };
 
+const findMatchingWord = (genre) => {
+    const allOptionalGenres = Object.keys(WordsPerGenre);
+
+    const matchingGenre = allOptionalGenres.find((gen) => gen.toLowerCase() === genre.toLowerCase());
+
+    return WordsPerGenre[matchingGenre];
+};
+
+const wordExistsInSummary = (summary, word) => {
+    return summary.split(" ").find((curWord) => curWord.toLowerCase() === word.toLowerCase()) !== undefined;
+};
+
+const allGenresInSummary = (genres, summary) => {
+    const genresAfterFiltering = genres.filter((genre) => {
+        const matchingWord = findMatchingWord(genre);
+
+        return wordExistsInSummary(summary, matchingWord);
+    });
+
+    return genresAfterFiltering.length === genres.length;
+};
+
+const validateGenresInSummary = (value, helpers) => {
+    const genres = value.tags;
+
+    const summary = value.summary;
+
+    if (!allGenresInSummary(genres, summary)) throw new Error("Not all genres appear on the array");
+
+    return value;
+};
+
 const handleApp = async (app) => {
     app.use(compression());
     app.use(express.json());
@@ -408,9 +453,12 @@ const handleApp = async (app) => {
         .pattern(/^[A-Za-z\s\-]+$/)
         .min(MIN_TAG_LEN)
         .max(MAX_TAG_LEN)
+        .valid(...Object.keys(WordsPerGenre))
         .required();
 
     const tagsSubschema = Joi.array().items(tagSubschema).min(MIN_TAGS_NUMBER).unique().required();
+
+    const summarySubschema = Joi.string().min(MIN_SUMMARY_LEN).required();
 
     const statusSubschema = Joi.string()
         .required()
@@ -445,10 +493,11 @@ const handleApp = async (app) => {
         publicationDate: publicationDateSubschema,
         isAvailable: isAvailableSubschema,
         tags: tagsSubschema,
+        summary: summarySubschema,
         status: statusSubschema,
         ratings: ratingsSubschema,
         borrowedBy: borrowedBySubschema,
-    });
+    }).custom(validateGenresInSummary, "Validating all genres in summary");
 
     app.get(ValidUrlAddresses.Books, async (req, res) => {
         const originalBooksArray = await getBooks();
