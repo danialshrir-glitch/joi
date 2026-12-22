@@ -19,7 +19,7 @@ const BOOKS_FILENAME_PATH = "./books.json";
 const ENCODING_DATA_TYPE = "UTF-8";
 const ValidStautses = Object.freeze({
     Available: "available",
-    Ratings: "borrowed",
+    Borrowed: "borrowed",
     Lost: "lost",
 });
 const EnvironmentVariableNames = Object.freeze({
@@ -108,12 +108,15 @@ const bookExistenceValidationMiddleware = async (req, res) => {
 
     const bookIsbn = book.isbn;
 
-    const allBooks = JSON.parse(await getBooks());
+    const originalBooksArray = await getBooks();
 
-    if (await bookIsbnExist(allBooks, bookIsbn))
-        return res
-            .status(HttpResCodes.Conflict)
-            .send("409! Book with same ISBN already exists. Insert a different book");
+    const allBooks = originalBooksArray === undefined ? [] : JSON.parse(originalBooksArray);
+
+    if (allBooks)
+        if (await bookIsbnExist(allBooks, bookIsbn))
+            return res
+                .status(HttpResCodes.Conflict)
+                .send("409! Book with same ISBN already exists. Insert a different book");
 
     return true;
 };
@@ -340,8 +343,20 @@ const findBooksInGenre = async (books, genre) => {
 };
 
 const findAllAvailable = async (books) => {
-    return await books.map((book) => {
+    return await books.filter((book) => {
         if (book.status === ValidStautses.Available) return book;
+    });
+};
+
+const findAllBorrowed = async (books) => {
+    return await books.filter((book) => {
+        if (book.status === ValidStautses.Borrowed) return book;
+    });
+};
+
+const findAllLost = async (books) => {
+    return await books.filter((book) => {
+        if (book.status === ValidStautses.Lost) return book;
     });
 };
 
@@ -398,8 +413,15 @@ const handleApp = async (app) => {
     const tagsSubschema = Joi.array().items(tagSubschema).min(MIN_TAGS_NUMBER).unique().required();
 
     const statusSubschema = Joi.string()
-        .valid(...Object.values(ValidStautses))
-        .required();
+        .required()
+        .when("isAvailable", {
+            is: true,
+            then: Joi.string().valid(ValidStautses.Available).required(),
+        })
+        .when("isAvailable", {
+            is: false,
+            then: Joi.string().valid(ValidStautses.Borrowed, ValidStautses.Lost).required(),
+        });
 
     const ratingSubschema = Joi.object({
         user: Joi.string().email().required(),
@@ -451,7 +473,9 @@ const handleApp = async (app) => {
     app.post(ValidUrlAddresses.Books, async (req, res) => {
         const book = req.body;
 
-        const allBooks = JSON.parse(await getBooks());
+        const originalBooksArray = await getBooks();
+
+        const allBooks = originalBooksArray === undefined ? [] : JSON.parse(originalBooksArray);
 
         allBooks.push(book);
 
@@ -465,7 +489,6 @@ const handleApp = async (app) => {
 
         if (booksCreated === true) next();
     });
-
     app.use(ValidUrlAddresses.GetAuthor, async (req, res, next) => {
         const wasApproved = await validateAuthorName(req, res, authorSubschema);
 
@@ -537,8 +560,34 @@ const handleApp = async (app) => {
 
         const allAvailableBooks = await findAllAvailable(allBooks);
 
+        const displayData = allAvailableBooks.length === 0 ? "[]" : JSON.stringify(allAvailableBooks);
+
         res.status(HttpResCodes.Accepted).send(`
-            All currently available books: ${JSON.stringify(allAvailableBooks)}    
+            All currently available books: ${displayData}    
+        `);
+    });
+
+    app.get(ValidUrlAddresses.GetBorrowed, async (req, res) => {
+        const allBooks = JSON.parse(await getBooks());
+
+        const allBorrowedBooks = await findAllBorrowed(allBooks);
+
+        const displayData = allBorrowedBooks.length === 0 ? "[]" : JSON.stringify(allBorrowedBooks);
+
+        res.status(HttpResCodes.Accepted).send(`
+            All currently borrowed books: ${displayData}
+        `);
+    });
+
+    app.get(ValidUrlAddresses.GetLost, async (req, res) => {
+        const allBooks = JSON.parse(await getBooks());
+
+        const allLostBooks = await findAllLost(allBooks);
+
+        const displayData = allLostBooks.length === 0 ? "[]" : JSON.stringify(allLostBooks);
+
+        res.status(HttpResCodes.Accepted).send(`
+            All currently lost books: ${displayData}
         `);
     });
 
