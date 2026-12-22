@@ -339,22 +339,18 @@ const findBooksInGenre = async (books, genre) => {
     });
 };
 
-const bookIsbnExist = async (books, isbn) => {
-    return (await books.find((book) => book.isbn === isbn)) !== undefined;
-};
-
-const bookExists = async (books, book) => {
-    return (await books.find((curBook) => curBook.isbn === book.isbn)) !== undefined;
-};
-
-const findMatchingBook = async (books, isbn) => {
-    return await books.find((book) => book.isbn === isbn);
-};
-
 const findAllAvailable = async (books) => {
     return await books.map((book) => {
         if (book.status === ValidStautses.Available) return book;
     });
+};
+
+const bookIsbnExist = async (books, isbn) => {
+    return (await books.find((book) => book.isbn === isbn)) !== undefined;
+};
+
+const findMatchingBook = async (books, isbn) => {
+    return await books.find((book) => book.isbn === isbn);
 };
 
 const updateAllBooks = async (books, book, isbn) => {
@@ -455,14 +451,7 @@ const handleApp = async (app) => {
     app.post(ValidUrlAddresses.Books, async (req, res) => {
         const book = req.body;
 
-        const originalBooksArray = await getBooks();
-
-        const allBooks = originalBooksArray === undefined ? [] : JSON.parse(originalBooksArray);
-
-        if (!(await bookExists(allBooks, book)))
-            return res
-                .status(HttpResCodes.BadRequest)
-                .send("400! Couldn't save book because its ISBN already appears in the list");
+        const allBooks = JSON.parse(await getBooks());
 
         allBooks.push(book);
 
@@ -704,4 +693,34 @@ export const main = async () => {
 
 main();
 
-export { getConfig, bookValidationMiddleware, getBooks, bookExists as bookNotExist, handleApp };
+export {
+    getConfig,
+    getBooks,
+    saveBooks,
+    validateBooksArray,
+    bookValidationMiddleware,
+    bookExistenceValidationMiddleware,
+    validateAuthorName,
+    foundAuthorInBooks,
+    validateYear,
+    yearExistsValidationMiddleware,
+    validateGenre,
+    genreExistsValidationMiddleware,
+    validateIsbn,
+    isbnExistenceValidationMiddleware,
+    ratingValidationMiddleware,
+    newRatingValidationMiddleware,
+    updateRatingValidationMiddleware,
+    authorNameExists,
+    allAuthorBooks,
+    publishedInYearExists,
+    findAllYearBooks,
+    findBooksInGenre,
+    findAllAvailable,
+    bookIsbnExist,
+    findMatchingBook,
+    updateAllBooks,
+    foundUserRating,
+    updateUserRating,
+    handleApp,
+};
