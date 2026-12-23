@@ -16,6 +16,7 @@ const MAX_TAG_LEN = 30;
 const MIN_SUMMARY_LEN = 2;
 const MIN_SCORE = 1;
 const MAX_SCORE = 5;
+const MIN_ARR_LEN = 1;
 const BOOKS_FILENAME_PATH = "./books.json";
 const ENCODING_DATA_TYPE = "UTF-8";
 const ValidStautses = Object.freeze({
@@ -497,7 +498,12 @@ const handleApp = async (app) => {
         status: statusSubschema,
         ratings: ratingsSubschema,
         borrowedBy: borrowedBySubschema,
-    }).custom(validateGenresInSummary, "Validating all genres in summary");
+    })
+        .custom(validateGenresInSummary, "Validating all genres in summary")
+        .pattern(
+            /(?s:.)/,
+            Joi.alternatives().try(Joi.string(), Joi.number().integer(), Joi.array().min(MIN_ARR_LEN), Joi.boolean())
+        );
 
     app.get(ValidUrlAddresses.Books, async (req, res) => {
         const originalBooksArray = await getBooks();
@@ -538,6 +544,7 @@ const handleApp = async (app) => {
 
         if (booksCreated === true) next();
     });
+
     app.use(ValidUrlAddresses.GetAuthor, async (req, res, next) => {
         const wasApproved = await validateAuthorName(req, res, authorSubschema);
 
@@ -820,5 +827,9 @@ export {
     updateAllBooks,
     foundUserRating,
     updateUserRating,
+    findMatchingWord,
+    wordExistsInSummary,
+    allGenresInSummary,
+    validateGenresInSummary,
     handleApp,
 };
